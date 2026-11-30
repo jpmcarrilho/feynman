@@ -83,6 +83,61 @@ The install script needs `web/.env` (with `APP_PASSCODE` and `GOOGLE_API_KEY`) a
 
 Warning: the service opens the real database (`web/dev.db`), so back it up before the first install.
 
+## Take the tutor with you (phone, always on)
+
+This puts the whole app, including the chat and voice tutor, on your phone through your private Tailscale network, and keeps it running on the Mac without a terminal. Nothing is exposed to the public internet.
+
+**1. One time**
+1. Install Tailscale on the Mac and on the phone, signed in to the same account (see "Phone access" above: MagicDNS and HTTPS certificates must be on). Set Tailscale to open at login on the Mac, and check that the Mac does not sleep while you are away (System Settings, Battery or Energy): when the Mac sleeps the phone cannot reach it.
+2. Find the Mac's Tailscale name: `tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))'`. It looks like `my-mac.my-tailnet.ts.net`. Below it is written `<mac>.ts.net`.
+3. Pick a free port. The installer refuses a busy port and `3000` is often taken by another project; the examples use `3001`.
+
+**2. Install the background service**
+```bash
+PORT=3001 scripts/launchd/install.sh --dry-run   # checks only
+PORT=3001 scripts/launchd/install.sh             # builds web/ and starts the service
+```
+The installer does not know your Tailscale name. Add it to the service and restart it, otherwise forms and buttons on the phone can fail (see `PHONE_ACCESS_HOST` above):
+```bash
+/usr/libexec/PlistBuddy -c "Add :EnvironmentVariables:PHONE_ACCESS_HOST string <mac>.ts.net" ~/Library/LaunchAgents/com.feynman.studyhub.plist
+launchctl bootout gui/$(id -u)/com.feynman.studyhub
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.feynman.studyhub.plist
+```
+
+**3. Point the phone address at it**
+```bash
+tailscale serve --bg --https=443 localhost:3001
+tailscale serve status                            # should show https://<mac>.ts.net -> http://localhost:3001
+```
+`tailscale serve` forwards the phone address to one port only. If another app already uses it, this replaces its target. You can also use the Phone access switch on `/spaces`.
+
+**4. On the phone**
+Open `https://<mac>.ts.net`, enter the passcode, and use Share, Add to Home Screen to install it as an app. The voice tutor needs the microphone and works because the address is HTTPS. On a phone the tutor is the bottom sheet opened with the Tutor button.
+
+**5. Check it from the Mac**
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3001/      # 200
+curl -s -o /dev/null -w "%{http_code}\n" https://<mac>.ts.net/       # 200
+launchctl print gui/$(id -u)/com.feynman.studyhub | grep -E "state =|PHONE_ACCESS_HOST"
+```
+
+**After you change the code**
+The service runs a production build, so rebuild with the same name set (`next.config.ts` reads it at build time) and restart:
+```bash
+cd web && PHONE_ACCESS_HOST=<mac>.ts.net npm run build
+launchctl kickstart -k gui/$(id -u)/com.feynman.studyhub
+```
+Re-running `install.sh` rewrites the plist and drops `PHONE_ACCESS_HOST`, so add it again (step 2) if you do.
+
+**If it does not work**
+- *Phone shows another app or an error:* `tailscale serve status` points at a different port. Run step 3 again.
+- *Page loads but buttons do nothing:* `PHONE_ACCESS_HOST` is missing in the plist, or the build was made without it (see above).
+- *Cannot reach the Mac at all:* Tailscale is stopped on the Mac (`tailscale status`), the Mac is asleep, or the phone is not on the same tailnet.
+- *Logs:* `~/Library/Logs/feynman-studyhub/err.log`.
+- Back up `web/dev.db` first: the service uses the real database.
+
+Not tested: a reboot or logout (the agent is set to start at login) and a Mac that sleeps.
+
 ## Data Ingestion & Utilities
 
 Course files are uploaded through the app (new studyspace, or Resources, Add files). Files you saved from a course yourself can live in

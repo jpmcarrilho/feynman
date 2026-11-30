@@ -138,7 +138,7 @@ npm run dev
 
 Open **http://localhost:3000**, enter your passcode, choose **New studyspace**, give it a name and upload some `.txt`, `.md` or `.pdf` files. When processing finishes, review the outline, accept the tutor profile and start a session.
 
-Or let a script pick a free port and set up the phone address: `scripts/run.sh` (development), `scripts/run.sh --prod` (production build, quieter), `scripts/run.sh --dry-run` (shows what it would do). See [web/README.md](web/README.md) for the phone and background-service details.
+Or let a script pick a free port and set up the phone address: `scripts/run.sh` (development), `scripts/run.sh --prod` (production build, quieter), `scripts/run.sh --dry-run` (shows what it would do). See [web/README.md](web/README.md) for the phone and background-service details. To keep the app running in the background and use the tutor on your phone, follow "Take the tutor with you" in the same file.
 
 **Where your data lives** (all git-ignored; back up `web/dev.db` before big changes):
 * `web/dev.db`: the database (studyspaces, topics, questions, your sessions and answers)
