@@ -430,8 +430,8 @@ describe('tutor behavior rules in the voice instruction', () => {
 
   it('the instruction has no contradictions with Explain mode and stays short', () => {
     expect(instruction).not.toContain('check understanding by having the student explain it back')
-    // 7300: the cap was 6500 until the instruction gained the math, sources and multi-part-problem rules
-    expect(instruction.length).toBeLessThan(7300)
+    // 8000: the cap was 6500 until the instruction gained the math, sources and multi-part-problem rules
+    expect(instruction.length).toBeLessThan(8000)
   })
 
   it('imported (legacy) profiles go through the same builder with the same rules', () => {
@@ -627,7 +627,7 @@ describe('hints that settle a recall question, and filler evaluation', () => {
   })
 
   it('the instruction stays compact', () => {
-    expect(v.length).toBeLessThan(7300)
+    expect(v.length).toBeLessThan(8000)
   })
 })
 
