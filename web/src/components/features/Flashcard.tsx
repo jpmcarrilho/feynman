@@ -36,6 +36,8 @@ interface FlashcardProps {
   onReport?: (reason: ReportReason) => Promise<boolean>
   /** True when the question was already reported (shows the notice instead of the control). */
   reported?: boolean
+  /** Opens a link to a course file (the "Source" line of an explanation) in the file viewer. Without it such links open in a new tab. */
+  onViewFile?: (href: string, title?: string) => void
   /** Written ("open") questions only: the session and question ids (the unsent draft is kept per question), the key points, the stored log, and the check. */
   openProps?: {
     sessionId: string
@@ -59,7 +61,7 @@ const REPORT_OPTIONS: { value: ReportReason; label: string }[] = [
 const QUESTION_PROSE = 'prose dark:prose-invert max-w-none min-w-0 break-words text-xl leading-relaxed max-sm:text-[1.0625rem]! max-sm:leading-normal max-sm:[&_h1]:text-xl max-sm:[&_h2]:text-lg max-sm:[&_h3]:text-base max-sm:[&_h4]:text-base max-sm:[&_p]:my-2'
 const CHOICE_PROSE = 'prose dark:prose-invert max-w-none min-w-0 text-sm break-words'
 
-export function Flashcard({ group = null, questionText, exerciseType = 'single_choice', choices, correctAnswer, explanation, initialSelectedChoice, hasBeenAnswered, isExamMode = false, onAnswer, result, onRequestExplanation, onReport, reported = false, openProps }: FlashcardProps) {
+export function Flashcard({ group = null, questionText, exerciseType = 'single_choice', choices, correctAnswer, explanation, initialSelectedChoice, hasBeenAnswered, isExamMode = false, onAnswer, result, onRequestExplanation, onReport, reported = false, onViewFile, openProps }: FlashcardProps) {
   // The same type resolution and grading the server uses (src/lib/grading.ts)
   const effectiveExerciseType = resolveExerciseType({ exerciseType, choices, questionText })
   const grade = (userAnswer: string) =>
@@ -476,7 +478,7 @@ export function Flashcard({ group = null, questionText, exerciseType = 'single_c
           {explanation && (
             <div className="text-sm w-full">
               <strong className="text-charcoal-graphite font-display italic text-base block mb-2">Professor's Explanation:</strong>
-              <Md text={explanation} className="mt-2 prose dark:prose-invert max-w-none min-w-0 text-sm break-words leading-relaxed text-charcoal-graphite/85" />
+              <Md text={explanation} onViewFile={onViewFile} className="mt-2 prose dark:prose-invert max-w-none min-w-0 text-sm break-words leading-relaxed text-charcoal-graphite/85" />
             </div>
           )}
           

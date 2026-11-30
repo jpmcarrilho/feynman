@@ -3,6 +3,9 @@
  * ordinary exercise (own answer, grade, log) that points at the group with `groupId` / `groupPosition`. Pure and client-safe.
  */
 
+import { answerDisplayLines } from '@/lib/grading'
+import type { ProblemContext } from '@/lib/prompts/voice'
+
 export type GroupInfo = { id: string; title: string; stem: string }
 
 export type GroupedExercise = {
@@ -98,4 +101,44 @@ export function problemSummary(
     total: parts.length,
     points: members.reduce((sum, { item }) => sum + (['correct', 'partial', 'incorrect'].includes(stateOf(item)) ? scoreOf(item) : 0), 0),
   }
+}
+
+type PartItem = GroupedExercise & {
+  questionText: string
+  exerciseType?: string | null
+  choices?: string | string[] | null
+  correctAnswer?: string | null
+  explanation?: string | null
+}
+
+function choiceList(choices: PartItem['choices']): string[] {
+  if (Array.isArray(choices)) return choices
+  if (typeof choices !== 'string') return []
+  try {
+    const parsed = JSON.parse(choices)
+    return Array.isArray(parsed) ? parsed.map(String) : []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * What the tutor needs to understand a part of a multi-part problem: the shared setup and every part before the one at
+ * `index` (same group, session order), with each part's key unless `withKeys` is false (exams). Null for a standalone
+ * question or a group with no setup text.
+ */
+export function problemContextOf(items: PartItem[], index: number, withKeys: boolean): ProblemContext | null {
+  const current = items[index]
+  const ctx = groupContext(items, index)
+  if (!current?.groupId || !ctx) return null
+  const earlier: ProblemContext['earlier'] = []
+  let part = 0
+  items.forEach((it, i) => {
+    if (it.groupId !== current.groupId || i >= index) return
+    part++
+    const choices = choiceList(it.choices)
+    const key = withKeys && it.correctAnswer ? answerDisplayLines({ exerciseType: it.exerciseType || 'single_choice', choices, questionText: it.questionText }, it.correctAnswer).join('; ') || it.correctAnswer : undefined
+    earlier.push({ part, questionText: it.questionText, choices, ...(key ? { key } : {}), ...(withKeys ? { explanation: it.explanation } : {}) })
+  })
+  return { title: ctx.title, stem: ctx.stem, part: ctx.part, total: ctx.total, earlier }
 }

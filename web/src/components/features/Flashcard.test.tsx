@@ -314,3 +314,33 @@ describe('Flashcard Component', () => {
     })
   })
 })
+
+describe('Flashcard source link in the explanation', () => {
+  const props = {
+    questionText: 'Which year?',
+    choices: ['1999', '2001', '2003'],
+    correctAnswer: '2001',
+    explanation: 'The study ran in 2001.\n\n[Source: Lecture on land](/api/files/topic/abc123?highlight=the%20study%20ran)',
+    onAnswer: vi.fn(),
+  }
+  const answer = () => {
+    fireEvent.click(screen.getByText('2001'))
+    fireEvent.click(screen.getByRole('button', { name: 'Check answer' }))
+  }
+
+  it('opens a link to a course file in the viewer instead of a new tab', () => {
+    const onViewFile = vi.fn()
+    render(<Flashcard {...props} onViewFile={onViewFile} />)
+    answer()
+    const link = screen.getByRole('link', { name: 'Source: Lecture on land' })
+    expect(link).not.toHaveAttribute('target')
+    fireEvent.click(link)
+    expect(onViewFile).toHaveBeenCalledWith('/api/files/topic/abc123?highlight=the%20study%20ran', 'Source: Lecture on land')
+  })
+
+  it('leaves the link as a plain Markdown link when no viewer is given', () => {
+    render(<Flashcard {...props} />)
+    answer()
+    expect(screen.getByRole('link', { name: 'Source: Lecture on land' })).toHaveAttribute('href', '/api/files/topic/abc123?highlight=the%20study%20ran')
+  })
+})

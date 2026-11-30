@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { groupContext, expandGroupSelection, problemSummary, type GroupedExercise, type PartState } from './exerciseGroups'
+import { groupContext, expandGroupSelection, problemContextOf, problemSummary, type GroupedExercise, type PartState } from './exerciseGroups'
 
 const g = { id: 'g1', title: 'Tax collector model', stem: 'A citizen pays a bribe $b$.' }
 const ex = (id: string, groupId: string | null = null, groupPosition: number | null = null): GroupedExercise =>
@@ -64,3 +64,38 @@ describe('problemSummary', () => {
   })
 })
 
+describe('problemContextOf', () => {
+  const part = (id: string, position: number, extra: Record<string, unknown> = {}) => ({
+    ...ex(id, 'g1', position),
+    questionText: `Question ${id}`,
+    exerciseType: 'single_choice',
+    choices: JSON.stringify(['one', 'two', 'three']),
+    correctAnswer: 'two',
+    explanation: `Because ${id}.`,
+    ...extra,
+  })
+  const items: any[] = [part('p0', 0), part('p1', 1, { exerciseType: 'numeric', choices: '[]', correctAnswer: '34' }), part('p2', 2)]
+
+  it('gives the setup and the parts before the current one, with their keys', () => {
+    const ctx = problemContextOf(items, 2, true)
+    expect(ctx).toMatchObject({ title: g.title, stem: g.stem, part: 3, total: 3 })
+    expect(ctx?.earlier.map((e) => e.part)).toEqual([1, 2])
+    expect(ctx?.earlier[0]).toMatchObject({ questionText: 'Question p0', choices: ['one', 'two', 'three'], key: 'two', explanation: 'Because p0.' })
+    expect(ctx?.earlier[1]).toMatchObject({ key: '34' })
+  })
+
+  it('leaves out the keys and explanations in an exam, and never shows a later part', () => {
+    const ctx = problemContextOf(items, 1, false)
+    expect(ctx?.earlier).toEqual([{ part: 1, questionText: 'Question p0', choices: ['one', 'two', 'three'] }])
+  })
+
+  it('has no earlier parts for the first part, and is null for a standalone question', () => {
+    expect(problemContextOf(items, 0, true)?.earlier).toEqual([])
+    expect(problemContextOf([{ ...ex('a'), questionText: 'q' }], 0, true)).toBeNull()
+  })
+
+  it('writes a check-all key as the list of options', () => {
+    const multi = [part('m0', 0, { exerciseType: 'multiple_choice', correctAnswer: JSON.stringify(['one', 'three']) }), part('m1', 1)]
+    expect(problemContextOf(multi, 1, true)?.earlier[0].key).toBe('one; three')
+  })
+})

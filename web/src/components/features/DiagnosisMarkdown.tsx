@@ -11,7 +11,7 @@ import { escapeCurrencyDollars } from '@/lib/currencyDollars'
 export type ViewFile = (href: string, title?: string) => void
 
 /** Markdown link renderer: file links open in the in-app viewer when there is one, everything else in a new tab. */
-const fileAwareLink = (onViewFile?: ViewFile) => {
+export const fileAwareLink = (onViewFile?: ViewFile) => {
   const Link = ({ href, children }: { href?: string; children?: ReactNode }) => {
     if (onViewFile && href && parseFileLink(href, window.location.origin)) {
       const text = typeof children === 'string' ? children : Array.isArray(children) ? children.filter((c: unknown) => typeof c === 'string').join('') : ''

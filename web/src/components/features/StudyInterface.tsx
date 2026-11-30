@@ -1,6 +1,6 @@
 'use client'
 
-import { groupContext, problemSummary, type PartState } from '@/lib/exerciseGroups'
+import { groupContext, problemContextOf, problemSummary, type PartState } from '@/lib/exerciseGroups'
 import { ProblemParts } from './ProblemParts'
 import { SourceCredit } from './SourceCredit'
 import { useState, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
@@ -1585,6 +1585,8 @@ export function StudyInterface({ courseId, courseTitle, profile: storedProfile, 
           choices: parsedChoices,
           sessionMode: session.mode,
           unitsText: cachedContext.unitsText,
+          // A part of a multi-part problem: the shared setup and the earlier parts (their keys only outside exams)
+          problem: problemContextOf(exercises, currentIndex, session.mode !== 'exam'),
           // The mode in effect right now, read here (not a dependency) so a mode change never re-runs this effect
           chatMode: getChatMode(courseId, profile.defaultChatMode),
           // A question already checked (revisited, or the call started after the check) is sent with its result
@@ -2173,6 +2175,7 @@ export function StudyInterface({ courseId, courseTitle, profile: storedProfile, 
                       onCheck: handleOpenCheck,
                     } : undefined}
                     reported={currentExercise.status === 'reported'}
+                    onViewFile={handleViewFile}
                     onReport={async (reason) => {
                       const ok = await reportExercise(currentExercise.id, reason)
                       // Stays in this session's list (already seen); only future sessions skip it

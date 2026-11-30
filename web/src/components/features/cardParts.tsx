@@ -6,13 +6,15 @@ import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
 import { scrollableTableComponents } from './markdownComponents'
-import { preprocessLaTeX } from './DiagnosisMarkdown'
+import { preprocessLaTeX, fileAwareLink, type ViewFile } from './DiagnosisMarkdown'
 
 /** The app's Markdown + KaTeX renderer for question parts (question, choices, explanation, model answer, feedback). */
-export function Md({ text, className, as: Tag = 'div' }: { text: string; className: string; as?: 'div' | 'span' }) {
+export function Md({ text, className, as: Tag = 'div', onViewFile }: { text: string; className: string; as?: 'div' | 'span'; onViewFile?: ViewFile }) {
+  // With a viewer, links to the course's own files (the "Source" line of an explanation) open in it; without one Markdown links stay as they were
+  const components = onViewFile ? { ...scrollableTableComponents, a: fileAwareLink(onViewFile) } : scrollableTableComponents
   return (
     <Tag className={className}>
-      <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]} components={scrollableTableComponents}>{preprocessLaTeX(text)}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]} components={components}>{preprocessLaTeX(text)}</ReactMarkdown>
     </Tag>
   )
 }

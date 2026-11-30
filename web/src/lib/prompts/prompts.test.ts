@@ -178,6 +178,49 @@ describe('voice prompts', () => {
     }
   })
 
+  const problem = {
+    title: 'Who works at a low wage',
+    stem: 'Four groups of 20 workers. Demand is $D(v)=90-40v$.',
+    part: 3,
+    total: 4,
+    earlier: [{ part: 1, questionText: 'Which groups are able?', choices: ['G1', 'G2'], key: 'G1', explanation: 'Because of land.' }, { part: 2, questionText: 'How many are employed?', choices: [], key: '34' }],
+  }
+
+  it('a part of a multi-part problem carries the setup and the earlier parts', () => {
+    const msg = voiceExerciseContextMessage(legacy, { ...ctx, problem })
+    expect(msg).toContain('Problem setup (shared by all the parts of the problem "Who works at a low wage"; the student is on part 3 of 4)')
+    expect(msg).toContain('Demand is $D(v)=90-40v$.')
+    expect(msg).toContain('Earlier parts')
+    expect(msg).toContain('Part 2: How many are employed?')
+    expect(msg).toContain('Correct answer (private reference): 34')
+    expect(msg).toContain('Explanation (private reference): Because of land.')
+    // the setup comes before the question on screen
+    expect(msg.indexOf('Problem setup')).toBeLessThan(msg.indexOf('Question: Which is it?'))
+  })
+
+  it('an exam carries the setup and the earlier questions but no keys or explanations', () => {
+    const msg = voiceExerciseContextMessage(legacy, { ...ctx, sessionMode: 'exam', problem })
+    expect(msg).toContain('Problem setup')
+    expect(msg).toContain('Part 2: How many are employed?')
+    expect(msg).not.toContain('private reference')
+    expect(msg).not.toContain('34\n')
+    expect(msg).not.toContain('Because of land.')
+  })
+
+  it('a standalone question has no problem block', () => {
+    expect(voiceExerciseContextMessage(legacy, ctx)).not.toContain('Problem setup')
+  })
+
+  it('the instruction asks for worked math in LaTeX and for cited sources, and lets the tutor use earlier parts', () => {
+    const v = voiceSystemInstruction(legacy)
+    expect(v).toContain('- Math:')
+    expect(v).toContain('LaTeX between dollar signs')
+    expect(v).toContain('- Sources:')
+    expect(v).toContain('without a ?highlight quote')
+    expect(v).toContain('"Problem setup" and "Earlier parts"')
+    expect(v).toContain('Say that sentence once')
+  })
+
   it('the mode rules appear once, in the instruction, and the directives refer to them', () => {
     const v = voiceSystemInstruction(legacy)
     expect(v.split(CHAT_MODE_RULES).length - 1).toBe(1)
@@ -387,7 +430,8 @@ describe('tutor behavior rules in the voice instruction', () => {
 
   it('the instruction has no contradictions with Explain mode and stays short', () => {
     expect(instruction).not.toContain('check understanding by having the student explain it back')
-    expect(instruction.length).toBeLessThan(6500)
+    // 7300: the cap was 6500 until the instruction gained the math, sources and multi-part-problem rules
+    expect(instruction.length).toBeLessThan(7300)
   })
 
   it('imported (legacy) profiles go through the same builder with the same rules', () => {
@@ -583,7 +627,7 @@ describe('hints that settle a recall question, and filler evaluation', () => {
   })
 
   it('the instruction stays compact', () => {
-    expect(v.length).toBeLessThan(6500)
+    expect(v.length).toBeLessThan(7300)
   })
 })
 

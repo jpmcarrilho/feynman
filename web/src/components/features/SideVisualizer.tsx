@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect, useRef } from 'react'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Button } from '@/components/ui/button'
 import { X, Loader2, Maximize2, Minimize2, Maximize, Minimize } from 'lucide-react'
@@ -61,6 +62,31 @@ const renderTranscriptWithHighlight = (text: string, highlight: string | null): 
   );
 };
 
+/**
+ * Marks the first occurrence of `quote` (case-insensitive, inside one text node) in a rendered Markdown document and scrolls it into view.
+ * Markdown is rendered by ReactMarkdown, so unlike the plain-text view it cannot carry the mark itself. Earlier marks are removed first.
+ */
+function markQuote(root: HTMLElement, quote: string | null) {
+  root.querySelectorAll('mark[data-quote]').forEach((m) => m.replaceWith(document.createTextNode(m.textContent ?? '')))
+  root.normalize()
+  const wanted = quote?.trim().toLowerCase()
+  if (!wanted) return
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const at = (node.textContent ?? '').toLowerCase().indexOf(wanted)
+    if (at === -1) continue
+    const range = document.createRange()
+    range.setStart(node, at)
+    range.setEnd(node, at + wanted.length)
+    const mark = document.createElement('mark')
+    mark.setAttribute('data-quote', '')
+    mark.className = 'bg-yellow-200 dark:bg-yellow-800 text-foreground px-1 rounded font-semibold'
+    range.surroundContents(mark)
+    mark.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+    return
+  }
+}
+
 export function SideVisualizer({
   activeFile,
   activeFileKind,
@@ -77,6 +103,10 @@ export function SideVisualizer({
   isFullWidth = false,
   onToggleFullWidth,
 }: SideVisualizerProps) {
+  const markdownRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (activeFileKind === 'markdown' && !fileLoading && markdownRef.current) markQuote(markdownRef.current, activeFileHighlight)
+  }, [activeFileKind, fileLoading, fileContent, activeFileHighlight])
   return (
     <div className="w-full h-full flex flex-col relative z-40">
       <div className="p-4 border-b flex items-center justify-between bg-muted/20">
@@ -132,7 +162,7 @@ export function SideVisualizer({
                   <Loader2 className="w-6 h-6 animate-spin text-fountain-ink" />
                 </div>
               ) : activeFileKind === 'markdown' ? (
-                <div className="prose max-w-none text-charcoal-graphite/90 prose-p:leading-relaxed prose-headings:font-display prose-headings:italic prose-strong:text-charcoal-graphite">
+                <div ref={markdownRef} className="prose max-w-none text-charcoal-graphite/90 prose-p:leading-relaxed prose-headings:font-display prose-headings:italic prose-strong:text-charcoal-graphite">
                   <ReactMarkdown 
                     remarkPlugins={[remarkGfm, remarkMath]} 
                     rehypePlugins={[rehypeKatex]}
