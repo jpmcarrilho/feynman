@@ -51,3 +51,6 @@ next-env.d.ts
 # local data
 /storage/
 /backups/
+
+# pdf.js worker and data files, copied by scripts/copy-pdfjs-assets.mjs
+/public/pdfjs/

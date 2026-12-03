@@ -22,6 +22,8 @@ import {
   endPreviousActiveSessions,
   completeSession,
   cancelSession,
+  reopenSession,
+  type ReopenReason,
   getSessionStateFor,
   getActiveSessionFor,
   saveDraftFor,
@@ -38,7 +40,7 @@ import {
 import { enrichInBackground, isBackgroundEnrichmentEnabled, type EnrichableRow } from '@/services/enrichment'
 import { gradeAnswer, logScore } from '@/lib/grading'
 import { checkSessionStartable as checkSessionStartableFor, SessionNotStartableError, type StartCheck } from '@/services/sessionStartCheck'
-import { isListableSession } from '@/lib/sessionList'
+import { isListableSession, questionsLeft } from '@/lib/sessionList'
 import { LEGACY_VOICE_PROFILE } from '@/lib/studyspace/legacyProfiles'
 import {
   explainMistakePrompt,
@@ -75,6 +77,7 @@ const SESSION_LIST_SELECT = {
   sourcingMix: true,
   studyPlanId: true,
   courseId: true,
+  targetCount: true,
   items: { select: { exerciseId: true, position: true } },
   logs: {
     select: {
@@ -97,14 +100,23 @@ const SESSION_LIST_SELECT = {
  * its question: logs are returned in question order and carry `position`. A log without an item (cannot happen for
  * sessions written by this app) sorts last, in the order it was read.
  */
-function withItemInfo<T extends { items: { exerciseId: string; position: number }[]; logs: { exerciseId: string }[] }>(session: T) {
+function withItemInfo<T extends { mode: string; status: string; targetCount?: number | null; items: { exerciseId: string; position: number }[]; logs: { exerciseId: string }[] }>(session: T) {
   const { items, logs, ...rest } = session
   const positionOf = new Map(items.map((i) => [i.exerciseId, i.position]))
   const ordered = logs
     .map((log, index) => ({ log, index, position: positionOf.get(log.exerciseId) ?? Number.MAX_SAFE_INTEGER }))
     .sort((a, b) => a.position - b.position || a.index - b.index)
     .map(({ log, position }) => ({ ...log, position: position === Number.MAX_SAFE_INTEGER ? null : position }))
-  return { ...rest, logs: ordered, exerciseCount: items.length }
+  // Questions a finished study session can still be continued with (0 for anything else); the History list shows it
+  const logged = new Set(logs.map((l) => l.exerciseId))
+  const left = questionsLeft({
+    mode: session.mode,
+    status: session.status,
+    targetCount: session.targetCount ?? null,
+    itemCount: items.length,
+    unansweredCount: items.filter((i) => !logged.has(i.exerciseId)).length,
+  })
+  return { ...rest, logs: ordered, exerciseCount: items.length, questionsLeft: left }
 }
 
 export async function explainMistake({
@@ -542,6 +554,28 @@ export async function finishStudySession(sessionId: string) {
   } catch (error: any) {
     console.error("Failed to finish study session:", error.message)
     return false
+  }
+}
+
+/**
+ * Continues a finished study session: reopens it and returns its fresh state in one round trip. On failure the reason
+ * (not_found, not_study, not_completed, nothing_left, or error when the write itself failed).
+ */
+export async function reopenStudySession(
+  sessionId: string,
+  courseId?: string,
+): Promise<{ ok: true; state: SessionState } | { ok: false; reason: ReopenReason | 'error' }> {
+  await requireAuth()
+  if (typeof sessionId !== 'string' || !sessionId) return { ok: false, reason: 'not_found' }
+  try {
+    const scope = cleanCourseId(courseId)
+    const res = await reopenSession(sessionId, scope)
+    if (!res.ok) return res
+    const state = await getSessionStateFor(sessionId, scope)
+    return state ? { ok: true, state } : { ok: false, reason: 'not_found' }
+  } catch (error) {
+    console.error("Failed to reopen study session:", error instanceof Error ? error.message : error)
+    return { ok: false, reason: 'error' }
   }
 }
 

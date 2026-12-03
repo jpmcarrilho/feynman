@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import { Dialog } from '@/components/ui/dialog'
 import { SessionResultsDialog } from './SessionResultsDialog'
 import { SessionHistoryList } from './SessionHistoryList'
@@ -34,7 +34,7 @@ beforeEach(() => {
 
 describe('SessionResultsDialog', () => {
   it('lists every question in position order, with unanswered ones marked and no gap in the numbering', async () => {
-    render(<Dialog open><SessionResultsDialog selectedHistory={history} onLoadSession={() => {}} isLoading={false} /></Dialog>)
+    render(<Dialog open><SessionResultsDialog selectedHistory={history} onLoadSession={() => {}} onContinueSession={() => {}} isLoading={false} /></Dialog>)
     await waitFor(() => expect(screen.getByText(/Q9: Question text 9/)).toBeInTheDocument())
     const labels = screen.getAllByText(/^Q\d+:/).map((el) => el.textContent?.match(/^Q(\d+):/)?.[1])
     expect(labels).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'])
@@ -46,7 +46,7 @@ describe('SessionResultsDialog', () => {
     const { scoreSum, total } = sessionHeadline(history)
     const listValue = `${formatScore(scoreSum)}/${total}` // what SessionHistoryList renders
     expect(listValue).toBe('9/9')
-    render(<Dialog open><SessionResultsDialog selectedHistory={history} onLoadSession={() => {}} isLoading={false} /></Dialog>)
+    render(<Dialog open><SessionResultsDialog selectedHistory={history} onLoadSession={() => {}} onContinueSession={() => {}} isLoading={false} /></Dialog>)
     await waitFor(() => expect(screen.getByText(/Score:/).parentElement).toHaveTextContent('9 / 9 (9 fully correct, 1 not answered)'))
   })
 
@@ -66,7 +66,7 @@ describe('SessionResultsDialog', () => {
     const list = render(<SessionHistoryList histories={[data]} session={null} setSelectedHistory={() => {}} onDeleteSession={() => {}} />)
     expect(list.container).toHaveTextContent(`Score: ${expected}`)
     list.unmount()
-    render(<Dialog open><SessionResultsDialog selectedHistory={data} onLoadSession={() => {}} isLoading={false} /></Dialog>)
+    render(<Dialog open><SessionResultsDialog selectedHistory={data} onLoadSession={() => {}} onContinueSession={() => {}} isLoading={false} /></Dialog>)
     expect(screen.getByText(/Score:/).parentElement).toHaveTextContent(`${expected.replace('/', ' / ')} (`)
   })
 
@@ -75,7 +75,7 @@ describe('SessionResultsDialog', () => {
       { position: 0, exerciseId: 'm', questionText: 'Pick primes', exerciseType: 'multiple_choice', choices: '["2","3","4"]', correctAnswer: '["2","3"]', log: { isCorrect: false, score: 0.5, userAnswer: '["2","4"]' } },
       { position: 1, exerciseId: 'd', questionText: 'Fill in', exerciseType: 'dropdown', choices: '["[Dropdown 1] hot","[Dropdown 2] cold"]', correctAnswer: '["[Dropdown 1] hot","[Dropdown 2] cold"]', log: { isCorrect: false, score: 0, userAnswer: '{"[Dropdown 1]":"warm"}' } },
     ])
-    render(<Dialog open><SessionResultsDialog selectedHistory={{ ...history, logs: [] }} onLoadSession={() => {}} isLoading={false} /></Dialog>)
+    render(<Dialog open><SessionResultsDialog selectedHistory={{ ...history, logs: [] }} onLoadSession={() => {}} onContinueSession={() => {}} isLoading={false} /></Dialog>)
     await waitFor(() => expect(screen.getByText(/Q1: Pick primes/)).toBeInTheDocument())
     const body = document.body.textContent || ''
     expect(body).not.toMatch(/\[\s*"|\{\s*"|\[Dropdown/)
@@ -96,7 +96,7 @@ describe('SessionResultsDialog: written answers not checked yet', () => {
       ],
     }
     actions.getSessionResults.mockResolvedValue([item(0, true), pendingItem])
-    render(<Dialog open><SessionResultsDialog selectedHistory={hist} onLoadSession={() => {}} isLoading={false} /></Dialog>)
+    render(<Dialog open><SessionResultsDialog selectedHistory={hist} onLoadSession={() => {}} onContinueSession={() => {}} isLoading={false} /></Dialog>)
     await waitFor(() => expect(screen.getByText(/Score:/).parentElement).toHaveTextContent('1 / 2 (1 fully correct, 1 not checked yet)'))
     await waitFor(() => expect(screen.getAllByText('Not checked yet').length).toBeGreaterThan(0))
     expect(screen.getByText('my **words**')).toBeInTheDocument() // plain text
@@ -110,7 +110,7 @@ describe('SessionResultsDialog: written answers not checked yet', () => {
       open(1, { isCorrect: true, score: 1, userAnswer: 'b', gradedBy: 'model', feedback: fb('FEEDBACK FULL') }),
       open(2, { isCorrect: false, score: 0, userAnswer: 'c', gradedBy: 'pending', feedback: null }),
     ])
-    render(<Dialog open><SessionResultsDialog selectedHistory={hist} onLoadSession={() => {}} isLoading={false} /></Dialog>)
+    render(<Dialog open><SessionResultsDialog selectedHistory={hist} onLoadSession={() => {}} onContinueSession={() => {}} isLoading={false} /></Dialog>)
     await waitFor(() => expect(screen.getByText('FEEDBACK ZERO')).toBeInTheDocument())
     expect(screen.getByText('0 pt')).toBeInTheDocument()
     expect(screen.getByText('1 pt')).toBeInTheDocument()
@@ -121,7 +121,7 @@ describe('SessionResultsDialog: written answers not checked yet', () => {
   })
   it('tutor turns are rendered as Markdown, student turns stay plain', async () => {
     actions.getSessionDetail.mockResolvedValue({ chatLog: JSON.stringify([{ role: 'model', text: 'You should *do* it' }, { role: 'user', text: 'I will *not*' }]) })
-    render(<Dialog open><SessionResultsDialog selectedHistory={history} onLoadSession={() => {}} isLoading={false} /></Dialog>)
+    render(<Dialog open><SessionResultsDialog selectedHistory={history} onLoadSession={() => {}} onContinueSession={() => {}} isLoading={false} /></Dialog>)
     await waitFor(() => expect(screen.getByText('do').tagName).toBe('EM'))
     expect(screen.getByText('I will *not*')).toBeInTheDocument()
   })
@@ -129,5 +129,52 @@ describe('SessionResultsDialog: written answers not checked yet', () => {
     render(<SessionHistoryList histories={[{ id: 'h', mode: 'exam', status: 'completed', startTime: '2026-11-11T10:00:00.000Z', exerciseCount: 2, logs: [{ isCorrect: true, score: 1, userAnswer: 'A' }, { isCorrect: false, score: 0, userAnswer: 'x', gradedBy: 'pending' }] }]} session={null} setSelectedHistory={() => {}} onDeleteSession={() => {}} />)
     expect(screen.getByText('1 not checked yet')).toBeInTheDocument()
     expect(screen.getByText('Score: 1/2')).toBeInTheDocument()
+  })
+
+  describe('continue session', () => {
+    const open = { ...history, status: 'completed', questionsLeft: 3 }
+    const show = (selected: unknown, onContinueSession: (id: string) => void | Promise<boolean | void> = () => {}, isLoading = false) =>
+      render(<Dialog open><SessionResultsDialog selectedHistory={selected} onLoadSession={() => {}} onContinueSession={onContinueSession} isLoading={isLoading} /></Dialog>)
+
+    it('offers "Continue session" with the count and keeps "Load This Session" as the secondary button', () => {
+      show(open)
+      expect(screen.getByRole('button', { name: 'Continue session · 3 questions left' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Load This Session' })).toBeInTheDocument()
+    })
+
+    it('uses the singular for one question left', () => {
+      show({ ...open, questionsLeft: 1 })
+      expect(screen.getByRole('button', { name: 'Continue session · 1 question left' })).toBeInTheDocument()
+    })
+
+    it.each([
+      ['an exam', { ...open, mode: 'exam', questionsLeft: 0 }],
+      ['a session with nothing left', { ...open, questionsLeft: 0 }],
+      ['a session without the count', history],
+    ])('does not offer it for %s', (_n, selected) => {
+      show(selected)
+      expect(screen.queryByRole('button', { name: /Continue session/ })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Load This Session' })).toBeInTheDocument()
+    })
+
+    it('calls onContinueSession with the session id', () => {
+      const onContinue = vi.fn()
+      show(open, onContinue)
+      fireEvent.click(screen.getByRole('button', { name: /Continue session/ }))
+      expect(onContinue).toHaveBeenCalledWith('s1')
+      expect(screen.queryByText(/could not be continued/)).not.toBeInTheDocument()
+    })
+
+    it('shows an inline message when the session could not be continued', async () => {
+      show(open, async () => false)
+      fireEvent.click(screen.getByRole('button', { name: /Continue session/ }))
+      expect(await screen.findByText('This session could not be continued.')).toBeInTheDocument()
+    })
+
+    it('disables both buttons while loading', () => {
+      show(open, () => {}, true)
+      expect(screen.getByRole('button', { name: /Continue session/ })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Load This Session' })).toBeDisabled()
+    })
   })
 })

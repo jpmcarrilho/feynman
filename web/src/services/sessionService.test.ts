@@ -8,6 +8,7 @@ import {
   endPreviousActiveSessions,
   completeSession,
   cancelSession,
+  reopenSession,
   buildSessionState,
   getSessionStateFor,
   getActiveSessionFor,
@@ -25,7 +26,7 @@ import {
 } from './sessionService'
 
 const tx = vi.hoisted(() => ({
-  studySession: { findUnique: vi.fn(), update: vi.fn(), create: vi.fn() },
+  studySession: { findUnique: vi.fn(), update: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
   sessionExercise: { findMany: vi.fn(), findUnique: vi.fn(), createMany: vi.fn(), update: vi.fn() },
   exercise: { findMany: vi.fn() },
   exerciseLog: { findMany: vi.fn(), createMany: vi.fn(), create: vi.fn() },
@@ -885,5 +886,78 @@ describe('session state and results carry the written-answer details only on wri
     db.exerciseLog.findMany.mockResolvedValue([{ exerciseId: 'a', isCorrect: false, score: null, userAnswer: 'text', gradedBy: 'pending', feedback: null }])
     const r = await getSessionResultsFor('s')
     expect(r[0].log).toEqual({ isCorrect: false, score: 0, userAnswer: 'text', gradedBy: 'pending', feedback: null })
+  })
+})
+
+describe('reopenSession', () => {
+  const sessionRow = (over: Record<string, unknown> = {}) => ({
+    courseId: 'cA',
+    mode: 'study',
+    status: 'completed',
+    targetCount: 4,
+    items: [0, 1, 2, 3].map((p) => ({ exerciseId: `e${p}`, position: p })),
+    logs: [{ exerciseId: 'e0' }, { exerciseId: 'e1' }, { exerciseId: 'e3' }],
+    ...over,
+  })
+  const allAnswered = [0, 1, 2, 3].map((p) => ({ exerciseId: `e${p}` }))
+
+  beforeEach(() => {
+    tx.studySession.updateMany.mockResolvedValue({ count: 1 })
+  })
+
+  it('reopens a completed study session at its first unanswered question and touches nothing else', async () => {
+    tx.studySession.findUnique.mockResolvedValue(sessionRow())
+    expect(await reopenSession('s')).toEqual({ ok: true })
+    expect(tx.studySession.updateMany).toHaveBeenCalledWith({
+      where: { id: 's', status: 'completed', mode: 'study' },
+      data: { status: 'active', endTime: null, currentPosition: 2 },
+    })
+    expect(tx.exerciseLog.createMany).not.toHaveBeenCalled()
+    expect(tx.exerciseLog.create).not.toHaveBeenCalled()
+  })
+
+  it('with every question answered and only generation left, points at the question being generated', async () => {
+    tx.studySession.findUnique.mockResolvedValue(sessionRow({ targetCount: 6, logs: allAnswered }))
+    expect(await reopenSession('s', 'cA')).toEqual({ ok: true })
+    expect(tx.studySession.updateMany.mock.calls[0][0].data.currentPosition).toBe(4)
+  })
+
+  it('a reopened session reports the questions still to generate again (missingCount) and has no end time', async () => {
+    db.studySession.findUnique.mockResolvedValue({
+      id: 's', courseId: 'cA', title: null, mode: 'study', status: 'active', timeLimit: null, deadline: null, targetCount: 6,
+      topicIds: '[]', currentPosition: 4, sourcingMix: 0, startTime: NOW, endTime: null, studyPlanId: null,
+    })
+    db.sessionExercise.findMany.mockResolvedValue([])
+    db.exerciseLog.findMany.mockResolvedValue([])
+    const state = await buildSessionState('s', undefined, NOW)
+    expect(state?.missingCount).toBe(6)
+    expect(state?.session.endTime).toBeNull()
+  })
+
+  it('refuses an exam, an active session and a cancelled one without writing', async () => {
+    tx.studySession.findUnique.mockResolvedValueOnce(sessionRow({ mode: 'exam' }))
+    expect(await reopenSession('s')).toEqual({ ok: false, reason: 'not_study' })
+    tx.studySession.findUnique.mockResolvedValueOnce(sessionRow({ status: 'active' }))
+    expect(await reopenSession('s')).toEqual({ ok: false, reason: 'not_completed' })
+    tx.studySession.findUnique.mockResolvedValueOnce(sessionRow({ status: 'cancelled' }))
+    expect(await reopenSession('s')).toEqual({ ok: false, reason: 'not_completed' })
+    expect(tx.studySession.updateMany).not.toHaveBeenCalled()
+  })
+
+  it("refuses a session with nothing left, an unknown id and another course's session", async () => {
+    tx.studySession.findUnique.mockResolvedValueOnce(sessionRow({ logs: allAnswered }))
+    expect(await reopenSession('s')).toEqual({ ok: false, reason: 'nothing_left' })
+    tx.studySession.findUnique.mockResolvedValueOnce(null)
+    expect(await reopenSession('nope')).toEqual({ ok: false, reason: 'not_found' })
+    tx.studySession.findUnique.mockResolvedValueOnce(sessionRow({ courseId: 'cB' }))
+    expect(await reopenSession('s', 'cA')).toEqual({ ok: false, reason: 'not_found' })
+    expect(tx.studySession.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('a second reopen of the same session reports not_completed (the conditional write matches nothing)', async () => {
+    tx.studySession.findUnique.mockResolvedValue(sessionRow())
+    tx.studySession.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 })
+    expect(await reopenSession('s')).toEqual({ ok: true })
+    expect(await reopenSession('s')).toEqual({ ok: false, reason: 'not_completed' })
   })
 })

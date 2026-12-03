@@ -31,6 +31,7 @@ import {
   submitExam,
   saveChatLog,
   finishStudySession,
+  reopenStudySession,
   getSessionDetail,
   getVoiceContextForExercise,
   reportExercise,
@@ -85,6 +86,7 @@ import type { ProfileSuggestion, TutorChatMode, TutorProfile } from '@/lib/study
 import { getChatMode, setChatMode, subscribeChatMode, migrateLegacyChatMode } from '@/lib/studyspace/chatMode'
 import { AnalyticsDashboard } from './AnalyticsDashboard'
 import { FeynmanLogo } from './FeynmanLogo'
+import { Calculator } from './Calculator'
 import { ConfigureSessionDialog } from './ConfigureSessionDialog'
 import { SessionResultsDialog } from './SessionResultsDialog'
 import { SessionHistoryList } from './SessionHistoryList'
@@ -1660,6 +1662,34 @@ export function StudyInterface({ courseId, courseTitle, profile: storedProfile, 
     setIsLoading(false)
   }
 
+  /**
+   * Reopens a finished study session and carries on with its unanswered questions. Resolves false when the server
+   * refused (the results dialog then says so and stays open). The reopened session is a normal active one: the card
+   * clock, the generation loop (missingCount) and the resume hint all follow its status.
+   */
+  const handleContinueSession = async (id: string): Promise<boolean> => {
+    setIsLoading(true)
+    try {
+      await flushWrites()
+      const res = await reopenStudySession(id, courseId)
+      if (!res.ok) return false
+      // applyState swaps the tutor conversation when the session changes; this session's own is loaded below
+      applyState(res.state)
+      await loadChatLog(id)
+      setSelectedHistory(null)
+      setActiveTab('study')
+      // the list shows the session as active; the plan day view stops marking its day done
+      void refreshHistories()
+      void loadActivePlan()
+      return true
+    } catch (e) {
+      console.error('Failed to continue session', e)
+      return false
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
   const getMainWidthClass = () => {
     if (isVisualizerFullWidth) {
       return 'xl:w-0 xl:overflow-hidden xl:border-r-0 xl:opacity-0';
@@ -1776,7 +1806,7 @@ export function StudyInterface({ courseId, courseTitle, profile: storedProfile, 
       <Tabs
         value={activeTab}
         onValueChange={setActiveTab}
-        className={`flex-1 flex flex-col min-w-0 max-xl:pb-[calc(4.5rem+env(safe-area-inset-bottom))] transition-all duration-300 ease-in-out bg-background w-full ${getMainWidthClass()}`}
+        className={`relative flex-1 flex flex-col min-w-0 max-xl:pb-[calc(4.5rem+env(safe-area-inset-bottom))] transition-all duration-300 ease-in-out bg-background w-full ${getMainWidthClass()}`}
       >
         <div className="pt-4 pb-4 px-4 sm:px-8 border-b border-charcoal-graphite/10 transition-all duration-300 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 xl:pl-8">
           {/* Way back to the list, and which studyspace this is */}
@@ -1822,7 +1852,7 @@ export function StudyInterface({ courseId, courseTitle, profile: storedProfile, 
 
         <TabsContent value="study" className="flex-1 overflow-y-auto p-4 sm:p-8 m-0 min-w-0">
           {session ? (
-            <div className="w-full max-w-3xl mx-auto space-y-3 xl:space-y-6 pb-12 min-w-0">
+            <div className="w-full max-w-3xl mx-auto space-y-3 xl:space-y-6 pb-16 min-w-0">
 
               {/* STUDY, below xl: one compact row (question n of m, where it comes from, elapsed time) and a toggle for the rest */}
               {session.mode !== 'exam' && (
@@ -2506,6 +2536,13 @@ export function StudyInterface({ courseId, courseTitle, profile: storedProfile, 
         <TabsContent value="analytics" className="flex-1 overflow-y-auto m-0 p-4 sm:p-8 min-w-0">
           <AnalyticsDashboard courseId={courseId} onViewFile={handleViewFile} />
         </TabsContent>
+
+        {/* Bottom right of the study column. Anchored to this (relative) column and not to the viewport, so it follows the
+            tutor sidebar and the file panel when they open, collapse or resize. Below xl the column keeps 4.5rem of bottom
+            padding for the fixed Tutor button (top edge 4rem up), and an absolute child is placed against the padding box, so
+            bottom is 5rem + safe area: the calculator sits directly above that button. Kept mounted but
+            hidden off the study tab so its expression survives a tab switch. */}
+        <Calculator hidden={activeTab !== 'study' || !session} className="bottom-4 max-xl:bottom-[calc(5rem+env(safe-area-inset-bottom))]" />
       </Tabs>
 
       {/* VISUALIZER - Full-screen overlay on mobile, beautiful side drawer on desktop */}
@@ -2643,6 +2680,7 @@ export function StudyInterface({ courseId, courseTitle, profile: storedProfile, 
         <SessionResultsDialog
           selectedHistory={selectedHistory}
           onLoadSession={handleLoadSession}
+          onContinueSession={handleContinueSession}
           isLoading={isLoading}
         />
       </Dialog>

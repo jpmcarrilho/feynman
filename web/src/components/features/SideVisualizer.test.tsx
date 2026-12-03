@@ -1,6 +1,12 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { SideVisualizer } from './SideVisualizer'
+
+vi.mock('./PdfViewer', () => ({
+  PdfViewer: ({ url, page, title }: { url: string; page: number | null; title?: string }) => (
+    <div data-testid="pdf-viewer" data-url={url} data-page={page ?? ''} data-title={title} />
+  ),
+}))
 
 describe('SideVisualizer', () => {
   it('has a close control with an accessible name that closes the viewer', () => {
@@ -42,5 +48,37 @@ describe('SideVisualizer', () => {
     const marks = container.querySelectorAll('mark[data-quote]')
     expect(marks).toHaveLength(1)
     expect(marks[0].textContent).toBe('A lecture')
+  })
+
+  describe('PDF files', () => {
+    const desktop = { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/130.0', platform: 'MacIntel', maxTouchPoints: 0, pdfViewerEnabled: true }
+    const iphone = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148', platform: 'iPhone', maxTouchPoints: 5, pdfViewerEnabled: true }
+    const withNavigator = (values: object) => vi.stubGlobal('navigator', values)
+    afterEach(() => vi.unstubAllGlobals())
+
+    const pdf = () =>
+      render(
+        <SideVisualizer activeFile="/api/files/lecture.pdf" activeFileKind="pdf" activeFileTitle="Lecture" activeFilePage={4} activeFileHighlight={null} platform="mac"
+          fileLoading={false} fileContent="" onCloseFile={vi.fn()} onViewFile={vi.fn()} />,
+      )
+
+    it('uses the native iframe, with the page fragment and the search hint, where the browser can embed PDFs', () => {
+      withNavigator(desktop)
+      const { container } = pdf()
+      expect(container.querySelector('iframe')).toHaveAttribute('src', '/api/files/lecture.pdf#page=4')
+      expect(screen.queryByTestId('pdf-viewer')).toBeNull()
+      expect(screen.getByText(/to search PDF/)).toBeInTheDocument()
+    })
+
+    it('renders the pdf.js viewer, without iframe or search hint, where it cannot (iOS)', () => {
+      withNavigator(iphone)
+      const { container } = pdf()
+      expect(container.querySelector('iframe')).toBeNull()
+      expect(screen.queryByText(/to search PDF/)).toBeNull()
+      const viewer = screen.getByTestId('pdf-viewer')
+      expect(viewer).toHaveAttribute('data-url', '/api/files/lecture.pdf')
+      expect(viewer).toHaveAttribute('data-page', '4')
+      expect(viewer).toHaveAttribute('data-title', 'Lecture')
+    })
   })
 })
