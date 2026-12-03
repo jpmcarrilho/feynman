@@ -21,17 +21,22 @@ interface ChatMessage {
 interface SessionResultsDialogProps {
   selectedHistory: any;
   onLoadSession: (id: string) => void;
+  /** Reopens the finished session. Resolves false when the server refused (the dialog then says so); nothing/true otherwise. */
+  onContinueSession: (id: string) => void | Promise<boolean | void>;
   isLoading: boolean;
 }
 
 export function SessionResultsDialog({
   selectedHistory,
   onLoadSession,
+  onContinueSession,
   isLoading,
 }: SessionResultsDialogProps) {
   const [loaded, setLoaded] = useState<{ id: string; messages: ChatMessage[] } | null>(null);
   const [loadedResults, setLoadedResults] = useState<{ id: string; items: SessionResultItem[] } | null>(null);
   const sessionId: string | undefined = selectedHistory?.id;
+  // Id of the session the last "Continue session" attempt failed for; a different session never shows it
+  const [continueFailedFor, setContinueFailedFor] = useState<string | null>(null);
   // null while the transcript for the current session is still loading
   const chatLog = loaded && loaded.id === sessionId ? loaded.messages : null;
 
@@ -83,6 +88,20 @@ export function SessionResultsDialog({
     exerciseCount: selectedHistory.exerciseCount,
     logs: selectedHistory.logs,
   });
+
+  // The History list computes this (0 unless it is a completed study session with unanswered or ungenerated questions)
+  const questionsLeft: number = selectedHistory.questionsLeft ?? 0;
+
+  const handleContinue = async () => {
+    setContinueFailedFor(null);
+    try {
+      const result = await onContinueSession(selectedHistory.id);
+      if (result === false) setContinueFailedFor(selectedHistory.id);
+    } catch (e) {
+      console.error('Failed to continue session', e);
+      setContinueFailedFor(selectedHistory.id);
+    }
+  };
 
   return (
     <DialogContent className="max-w-md">
@@ -161,9 +180,25 @@ export function SessionResultsDialog({
           )}
         </div>
 
-        <div className="pt-4 border-t">
-          <Button 
-            className="w-full bg-lecture-red hover:bg-lecture-red/90 text-white border-0 shadow-sm font-semibold h-11" 
+        <div className="pt-4 border-t space-y-2">
+          {questionsLeft > 0 && (
+            <>
+              <Button
+                className="w-full bg-lecture-red hover:bg-lecture-red/90 text-white border-0 shadow-sm font-semibold h-11"
+                onClick={handleContinue}
+                disabled={isLoading}
+              >
+                <PlayCircle className="w-4 h-4 mr-2" />
+                Continue session · {questionsLeft} {questionsLeft === 1 ? 'question' : 'questions'} left
+              </Button>
+              {continueFailedFor === selectedHistory.id && (
+                <p role="alert" className="text-sm text-lecture-red">This session could not be continued.</p>
+              )}
+            </>
+          )}
+          <Button
+            variant={questionsLeft > 0 ? 'outline' : 'default'}
+            className={questionsLeft > 0 ? 'w-full font-semibold h-11' : 'w-full bg-lecture-red hover:bg-lecture-red/90 text-white border-0 shadow-sm font-semibold h-11'}
             onClick={() => onLoadSession(selectedHistory.id)}
             disabled={isLoading}
           >

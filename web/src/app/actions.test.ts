@@ -1,13 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { explainMistake, generateNextExercise, getTopics, getTopicsWithPerformance, getAnalyticsData, generateGlobalDiagnosis, saveAndDeployStudyPlan, generateStructuredStudyPlan, generatePlannerResponse, generateSessionSummary, getCourseArtifacts, getSessionHistory, getSessionDetail, getStudyPlans, startSession, checkSessionStartable, getPreviousLectureTranscripts, deleteStudySession, saveChatLog, deleteStudyPlan, logAnswer, recordCardTime, cancelStudySession, finishStudySession, saveDraft, setFlagged, setCurrentPosition, getActiveSession, getSessionState, reportExercise } from './actions'
+import { explainMistake, generateNextExercise, getTopics, getTopicsWithPerformance, getAnalyticsData, generateGlobalDiagnosis, saveAndDeployStudyPlan, generateStructuredStudyPlan, generatePlannerResponse, generateSessionSummary, getCourseArtifacts, getSessionHistory, getSessionDetail, getStudyPlans, startSession, checkSessionStartable, getPreviousLectureTranscripts, deleteStudySession, saveChatLog, deleteStudyPlan, logAnswer, recordCardTime, cancelStudySession, finishStudySession, reopenStudySession, saveDraft, setFlagged, setCurrentPosition, getActiveSession, getSessionState, reportExercise } from './actions'
 import { generateText, generateObject } from 'ai'
 import { prisma } from '@/lib/db'
+import { requireAuth } from '@/server/auth'
 import { defaultProfile } from '@/lib/studyspace/profile'
 import { GENERATE_EXERCISE_PROMPT_VERSION } from '@/lib/prompts'
 import { enrichInBackground } from '@/services/enrichment'
 import { createSessionSummary } from '@/services/summaryService'
 import { getCourseArtifactsService } from '@/services/artifactsService'
-import { createSessionWithItems, endPreviousActiveSessions, getSessionStateFor, finalizeOverdueExams, logAnswerForSession, completeSession, cancelSession, saveDraftFor, recordStudyTimeFor, setCurrentPositionFor, getActiveSessionFor } from '@/services/sessionService'
+import { createSessionWithItems, endPreviousActiveSessions, getSessionStateFor, finalizeOverdueExams, logAnswerForSession, completeSession, cancelSession, reopenSession, saveDraftFor, recordStudyTimeFor, setCurrentPositionFor, getActiveSessionFor } from '@/services/sessionService'
 
 /** startSession input with the defaults the old positional createStudySession had. */
 const si = (over: Partial<Parameters<typeof startSession>[0]> = {}): Parameters<typeof startSession>[0] => ({
@@ -49,6 +50,7 @@ vi.mock('@/services/sessionService', async (importOriginal) => {
     logAnswerForSession: vi.fn(async () => null),
     completeSession: vi.fn(async () => true),
     cancelSession: vi.fn(async () => true),
+    reopenSession: vi.fn(async () => ({ ok: true })),
   }
 })
 
@@ -772,6 +774,35 @@ describe('logAnswer, finish and cancel (thin actions over the session service)',
   it('finishStudySession completes through the service (an exam is submitted with its stored drafts)', async () => {
     expect(await finishStudySession('s1')).toBe(true)
     expect(completeSession).toHaveBeenCalledWith('s1')
+  })
+
+  it('reopenStudySession authenticates, scopes by course and returns the fresh state', async () => {
+    vi.mocked(requireAuth).mockClear()
+    const res = await reopenStudySession('s1', 'cA')
+    expect(requireAuth).toHaveBeenCalled()
+    expect(reopenSession).toHaveBeenLastCalledWith('s1', 'cA')
+    expect(getSessionStateFor).toHaveBeenLastCalledWith('s1', 'cA')
+    expect(res).toEqual({ ok: true, state: { session: { id: 's1' }, items: [], missingCount: 0, serverNow: 'now' } })
+  })
+
+  it('reopenStudySession returns the reason and no state when the service refuses, and an error reason when it throws', async () => {
+    vi.mocked(getSessionStateFor).mockClear()
+    vi.mocked(reopenSession).mockResolvedValueOnce({ ok: false, reason: 'nothing_left' })
+    expect(await reopenStudySession('s1')).toEqual({ ok: false, reason: 'nothing_left' })
+    expect(getSessionStateFor).not.toHaveBeenCalled()
+    vi.mocked(reopenSession).mockRejectedValueOnce(new Error('db down'))
+    expect(await reopenStudySession('s1')).toEqual({ ok: false, reason: 'error' })
+    expect(await reopenStudySession('')).toEqual({ ok: false, reason: 'not_found' })
+  })
+
+  it('getSessionHistory returns questionsLeft: unanswered plus not generated for a completed study session, 0 otherwise', async () => {
+    vi.mocked(prisma.studySession.findMany).mockResolvedValueOnce([
+      { id: 'a', mode: 'study', status: 'completed', targetCount: 5, items: [{ exerciseId: 'x', position: 0 }, { exerciseId: 'y', position: 1 }, { exerciseId: 'z', position: 2 }], logs: [{ id: 'l', exerciseId: 'x' }] },
+      { id: 'b', mode: 'exam', status: 'completed', targetCount: 5, items: [{ exerciseId: 'x', position: 0 }], logs: [{ id: 'l', exerciseId: 'x' }, { id: 'm', exerciseId: 'q' }] },
+      { id: 'c', mode: 'study', status: 'active', targetCount: 5, items: [{ exerciseId: 'x', position: 0 }], logs: [{ id: 'l', exerciseId: 'q' }] },
+    ] as never)
+    const res = await getSessionHistory()
+    expect(res.map((s) => [s.id, s.questionsLeft])).toEqual([['a', 4], ['b', 0], ['c', 0]])
   })
 
   it('the small session actions authenticate and report the service result', async () => {

@@ -2,6 +2,7 @@ import { prisma } from '@/lib/db'
 import { gradeAnswer, logScore } from '@/lib/grading'
 import { parseKeyPoints, parseOpenFeedback, type GradedBy, type OpenFeedback } from '@/lib/openAnswer'
 import { parseProfile } from '@/lib/studyspace/profile'
+import { questionsLeft } from '@/lib/sessionList'
 
 const MAX_ANSWER_LENGTH = 20_000
 /** Most seconds one save may add to a question's time. */
@@ -405,6 +406,54 @@ export async function completeSession(sessionId: string, now: Date = new Date())
 export async function cancelSession(sessionId: string, now: Date = new Date()): Promise<boolean> {
   const res = await prisma.studySession.updateMany({ where: { id: sessionId, status: 'active' }, data: { status: 'cancelled', endTime: now } })
   return res.count > 0
+}
+
+export type ReopenReason = 'not_found' | 'not_study' | 'not_completed' | 'nothing_left'
+export type ReopenResult = { ok: true } | { ok: false; reason: ReopenReason }
+
+/**
+ * Reopens a completed study session so the student can carry on with the questions not answered yet (ended by accident
+ * or on purpose). Nothing the student made is touched: answers, drafts, flags, chat log and diagnosis stay.
+ * currentPosition goes to the first unanswered question; when every existing question is answered and only generation
+ * is left, to items.length, the index of the question being generated (what setCurrentPositionFor allows as the last
+ * index of a session that still has questions to generate, and what the screen clamps to the last existing question).
+ * Exams are never reopened (graded and timed). The conditional write makes a concurrent change report not_completed.
+ */
+export async function reopenSession(sessionId: string, courseId?: string): Promise<ReopenResult> {
+  if (typeof sessionId !== 'string' || !sessionId) return { ok: false, reason: 'not_found' }
+  return prisma.$transaction(async (tx): Promise<ReopenResult> => {
+    const session = await tx.studySession.findUnique({
+      where: { id: sessionId },
+      select: {
+        courseId: true,
+        mode: true,
+        status: true,
+        targetCount: true,
+        items: { orderBy: { position: 'asc' }, select: { exerciseId: true, position: true } },
+        logs: { select: { exerciseId: true } },
+      },
+    })
+    if (!session || (courseId && session.courseId !== courseId)) return { ok: false, reason: 'not_found' }
+    if (session.mode !== 'study') return { ok: false, reason: 'not_study' }
+    if (session.status !== 'completed') return { ok: false, reason: 'not_completed' }
+
+    const answered = new Set(session.logs.map((l) => l.exerciseId))
+    const unanswered = session.items.filter((i) => !answered.has(i.exerciseId))
+    const left = questionsLeft({
+      mode: session.mode,
+      status: session.status,
+      targetCount: session.targetCount,
+      itemCount: session.items.length,
+      unansweredCount: unanswered.length,
+    })
+    if (left === 0) return { ok: false, reason: 'nothing_left' }
+
+    const res = await tx.studySession.updateMany({
+      where: { id: sessionId, status: 'completed', mode: 'study' },
+      data: { status: 'active', endTime: null, currentPosition: unanswered.length > 0 ? unanswered[0].position : session.items.length },
+    })
+    return res.count > 0 ? { ok: true } : { ok: false, reason: 'not_completed' }
+  })
 }
 
 /**

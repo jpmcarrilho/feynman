@@ -31,6 +31,7 @@ import {
   submitExam,
   saveChatLog,
   finishStudySession,
+  reopenStudySession,
   getSessionDetail,
   getVoiceContextForExercise,
   reportExercise,
@@ -1661,6 +1662,34 @@ export function StudyInterface({ courseId, courseTitle, profile: storedProfile, 
     setIsLoading(false)
   }
 
+  /**
+   * Reopens a finished study session and carries on with its unanswered questions. Resolves false when the server
+   * refused (the results dialog then says so and stays open). The reopened session is a normal active one: the card
+   * clock, the generation loop (missingCount) and the resume hint all follow its status.
+   */
+  const handleContinueSession = async (id: string): Promise<boolean> => {
+    setIsLoading(true)
+    try {
+      await flushWrites()
+      const res = await reopenStudySession(id, courseId)
+      if (!res.ok) return false
+      // applyState swaps the tutor conversation when the session changes; this session's own is loaded below
+      applyState(res.state)
+      await loadChatLog(id)
+      setSelectedHistory(null)
+      setActiveTab('study')
+      // the list shows the session as active; the plan day view stops marking its day done
+      void refreshHistories()
+      void loadActivePlan()
+      return true
+    } catch (e) {
+      console.error('Failed to continue session', e)
+      return false
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
   const getMainWidthClass = () => {
     if (isVisualizerFullWidth) {
       return 'xl:w-0 xl:overflow-hidden xl:border-r-0 xl:opacity-0';
@@ -2651,6 +2680,7 @@ export function StudyInterface({ courseId, courseTitle, profile: storedProfile, 
         <SessionResultsDialog
           selectedHistory={selectedHistory}
           onLoadSession={handleLoadSession}
+          onContinueSession={handleContinueSession}
           isLoading={isLoading}
         />
       </Dialog>
