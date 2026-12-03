@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/copy-pdfjs-assets.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/copy-pdfjs-assets.mjs",
     "build": "prisma generate && next build",
     "start": "next start -H 127.0.0.1",
     "lint": "eslint",
@@ -27,6 +29,7 @@
     "lucide-react": "^1.27.0",
     "next": "16.2.12",
     "pdf-parse": "^2.4.5",
+    "pdfjs-dist": "5.4.296",
     "qrcode": "^1.5.4",
     "react": "19.2.4",
     "react-dom": "19.2.4",

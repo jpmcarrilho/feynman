@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Button } from '@/components/ui/button'
 import { X, Loader2, Maximize2, Minimize2, Maximize, Minimize } from 'lucide-react'
@@ -10,6 +10,13 @@ import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
 import { parseFileLink } from '@/lib/fileLinks'
 import { preprocessLaTeX } from './DiagnosisMarkdown'
+import { PdfViewer } from './PdfViewer'
+import { canEmbedNativePdf } from '@/lib/pdfViewerSupport'
+
+const subscribeNever = () => () => {}
+const nativePdfOnClient = () => canEmbedNativePdf(navigator)
+// Unknown while rendering on the server and during hydration, so the server HTML and the first client render agree; the real answer arrives right after.
+const nativePdfOnServer = () => null
 
 export type ActiveFileKind = 'pdf' | 'markdown' | 'text'
 
@@ -104,6 +111,8 @@ export function SideVisualizer({
   onToggleFullWidth,
 }: SideVisualizerProps) {
   const markdownRef = useRef<HTMLDivElement>(null)
+  // iOS/iPadOS WebKit shows only page 1 of a PDF in an iframe, so there the PDF is drawn by PdfViewer; desktop keeps the browser's own viewer.
+  const nativePdf = useSyncExternalStore(subscribeNever, nativePdfOnClient, nativePdfOnServer)
   useEffect(() => {
     if (activeFileKind === 'markdown' && !fileLoading && markdownRef.current) markQuote(markdownRef.current, activeFileHighlight)
   }, [activeFileKind, fileLoading, fileContent, activeFileHighlight])
@@ -114,7 +123,7 @@ export function SideVisualizer({
           <h4 className="font-semibold text-sm truncate" title={activeFileTitle}>
             {activeFileTitle || 'Document Viewer'}
           </h4>
-          {activeFileKind === 'pdf' && (
+          {activeFileKind === 'pdf' && nativePdf === true && (
             <span className="text-[10px] text-muted-foreground font-medium select-none">
               Press <kbd className="bg-muted px-1 py-0.5 rounded border font-mono">{platform === 'mac' ? '⌘F' : 'Ctrl+F'}</kbd> to search PDF
             </span>
@@ -150,10 +159,14 @@ export function SideVisualizer({
       </div>
       <div className="flex-1 overflow-hidden p-0 relative">
         {activeFileKind === 'pdf' ? (
-          <iframe 
-            src={`${activeFile}${activeFilePage ? `#page=${activeFilePage}` : ''}`} 
-            className="w-full h-full border-0"
-          />
+          nativePdf === null ? null : nativePdf ? (
+            <iframe 
+              src={`${activeFile}${activeFilePage ? `#page=${activeFilePage}` : ''}`} 
+              className="w-full h-full border-0"
+            />
+          ) : (
+            <PdfViewer url={activeFile} page={activeFilePage} title={activeFileTitle} />
+          )
         ) : (
           <ScrollArea className="h-full w-full p-4 bg-background scrollbar-thin">
             <div className="prose dark:prose-invert max-w-none text-sm leading-relaxed font-sans text-charcoal-graphite">
